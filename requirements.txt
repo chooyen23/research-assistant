@@ -1,7 +1,11 @@
 openai-agents>=0.17.1
-olostep>=1.1.0
-python-dotenv>=1.2.2
+openai>=1.0.0
+ddgs>=9.0.0
+beautifulsoup4>=4.12.0
+markdownify>=0.11.0
+requests>=2.31.0
 pydantic>=2.13.4
-reflex>=0.9.2
-markdown>=3.10.2
+python-dotenv>=1.2.2
+streamlit>=1.35.0
 reportlab>=4.0.4
+markdown>=3.10.2

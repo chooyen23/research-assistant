@@ -1,118 +1,132 @@
 # Multi-Agent Research Assistant
 
-A multi-agent research assistant built with the OpenAI Agents SDK, Olostep, and Reflex.
+A multi-agent research assistant built with the OpenAI Agents SDK, DuckDuckGo search, and Streamlit. Uses [OpenRouter](https://openrouter.ai) as the LLM provider — bring any model you like.
 
-https://github.com/user-attachments/assets/9aee7d1e-7d3d-4c11-b286-a6b11fef2d8d
+## How it works
 
-Enter a research question and the manager agent coordinates judges, retrieval tools, and an analyst agent to produce a polished, source-backed Markdown research report. The Reflex app renders the report in the browser and exports a formatted PDF.
+Enter a research question. The pipeline fetches evidence in up to four stages, with a Judge agent scoring quality at each step. Once the evidence is strong enough, an Analyst agent writes a polished, source-backed Markdown report.
 
-## Flow
+## Pipeline
 
 ```text
 User question
     |
     v
-Manager agent
+Stage 1 — DuckDuckGo instant answer / top results
     |
-    +--> Olostep Answer API
-    |        |
-    |        v
-    |    Judge agent
-    |        |
-    |        +--> Good enough
-    |        |        |
-    |        |        v
-    |        |   Analyst agent --> Markdown report + sources
-    |        |
-    |        +--> Needs more evidence
-    |                 |
-    |                 v
-    |          Search with Scrape
-    |                 |
-    |                 v
-    |          Judge agent
-    |                 |
-    |                 +--> Good enough --> Analyst agent --> Markdown report + sources
-    |                 |
-    |                 +--> Still weak
-    |                         |
-    |                         v
-    |                  Multiple targeted searches
-    |                         |
-    |                         v
-    |                  Pick top 3 relevant URLs
-    |                         |
-    |                         v
-    |                  Scrape selected pages
-    |                         |
-    |                         v
-    +----------------> Analyst agent --> Markdown report + sources
+    v
+Stage 2 — Judge scores evidence (threshold 0.80)
+    |
+    +--> score >= 0.80 ──────────────────────────────┐
+    |                                                 |
+    +--> score < 0.80                                 |
+              |                                       |
+              v                                       |
+        Stage 3 — DuckDuckGo search + scrape top pages|
+              |                                       |
+              v                                       |
+        Judge scores again                            |
+              |                                       |
+              +--> score >= 0.80 ────────────────────┤
+              |                                       |
+              +--> score < 0.80                       |
+                        |                             |
+                        v                             |
+                  Stage 4 — Targeted web searches     |
+                  based on judge's identified gaps     |
+                  + scrape top 3 URLs                 |
+                        |                             |
+                        v                             |
+              ┌─────────────────────────────────────┘
+              |
+              v
+        Analyst agent → Markdown report + citations
 ```
-
-![Trace Multi-Agent Research Assistant](research/image_1.png)
 
 ## Agents
 
 | Agent | Role |
 |---|---|
-| **Manager** | Orchestrates the workflow and directly calls Olostep answer, search, and scrape tools. |
-| **Judge** | Evaluates the simple answer and search-with-scrape evidence before deciding whether to continue. |
-| **Analyst** | Writes the final Markdown research report from the gathered evidence. |
+| **Judge** | Scores evidence quality 0–1. Threshold 0.80 — if met, the pipeline stops fetching and moves to the report. |
+| **Analyst** | Writes the final structured Markdown research report from all collected evidence. |
 
-## Retrieval Policy
+> The original Manager agent has been replaced by Python-controlled orchestration for reliability. The LLM is only used for judging and writing.
 
-The manager follows a staged retrieval policy:
+## Retrieval stages
 
-1. Call the Olostep Answer API for a simple first answer.
-2. Ask the Judge whether that answer is sufficient (`score >= 0.85`).
-3. If weak, run Olostep Search with Scrape and ask the Judge again using the same `0.85` threshold.
-4. If still weak, run multiple targeted Olostep Search calls, select at least the top 3 relevant URLs, and scrape those pages.
-5. Send all answer, judge, search, and scrape evidence to the Analyst for the final report.
+| Stage | What happens |
+|---|---|
+| 1 | DuckDuckGo instant answers or top 5 search results |
+| 2 | Judge evaluates — stops here if score ≥ 0.80 |
+| 3 | DuckDuckGo search + scrape top 4 pages — judge evaluates again |
+| 4 | Targeted searches on identified gaps + scrape top 3 URLs (only if stage 3 score < 0.80) |
 
 ## Setup
 
-Install dependencies:
+**1. Create and activate a virtual environment using `uv`:**
 
 ```bash
-pip install -r requirements.txt
+uv venv
+.venv\Scripts\activate   # Windows
+source .venv/bin/activate  # macOS / Linux
 ```
 
-Create a `.env` file from `.env.template`:
+**2. Install dependencies:**
 
 ```bash
-OPENAI_API_KEY=your_openai_api_key
-OLOSTEP_API_KEY=your_olostep_api_key
-OPENAI_MODEL=gpt-5.4-mini
+uv pip install --native-tls -r requirements.txt
 ```
 
-## Run the Reflex app
+**3. Create a `.env` file:**
 
 ```bash
-reflex run
+OPENROUTER_API_KEY=your_openrouter_api_key
+OPENROUTER_MODEL=openai/gpt-4o-mini
 ```
 
-Then open the local URL printed by Reflex, usually:
+Get a free API key at [openrouter.ai](https://openrouter.ai). Any model that supports function calling and structured outputs works — `openai/gpt-4o-mini` is the recommended default.
 
-```text
-http://localhost:3000
+## Run
+
+```bash
+streamlit run streamlit_app.py
 ```
 
-## App Structure
+Then open the local URL printed by Streamlit, usually:
 
-The app files live in `app/`:
+```
+http://localhost:8501
+```
+
+## File structure
 
 | File | Purpose |
 |---|---|
-| `app/app.py` | Reflex UI components and page registration only. |
-| `app/state.py` | Reflex state, event handlers, progress logging, stop/reset behavior, and downloads. |
-| `app/research_assistant.py` | OpenAI Agents SDK workflow with Manager, Judge, Analyst, and Olostep tools. |
-| `app/report_formatting.py` | Markdown cleanup, browser HTML rendering, link behavior, and report CSS. |
-| `app/pdf_export.py` | ReportLab-based PDF generation with headings, bullets, links, and Markdown table support. |
+| `research_assistant.py` | Pipeline logic, Judge and Analyst agents, DuckDuckGo + scraping tools. |
+| `streamlit_app.py` | Streamlit UI — query input, progress log, report display, PDF download. |
+| `app/report_formatting.py` | Markdown cleanup, HTML rendering, and report CSS. |
+| `app/pdf_export.py` | ReportLab-based PDF generation with headings, bullets, tables, and links. |
+| `app/research_assistant.py` | Original Reflex/Olostep implementation (kept for reference). |
 
 ## Features
 
-- **Multi-agent workflow**: Manager, Judge, and Analyst agents collaborate while the manager directly controls Olostep retrieval tools.
-- **Live progress logs**: Watch each agent step in real time.
-- **Styled Markdown report**: Headings, bullets, tables, code blocks, and more render properly in the browser.
-- **Download report**: Export the full report as a formatted PDF using ReportLab.
-- **Deep retrieval path**: If early evidence is weak, the manager runs targeted searches and scrapes at least the top 3 relevant pages.
+- **Python-orchestrated pipeline** — reliable multi-stage retrieval with no LLM loops or turn-limit issues.
+- **Free web search** — DuckDuckGo via the `ddgs` package; no paid search API needed.
+- **Any OpenRouter model** — swap models by changing one line in `.env`.
+- **Live progress log** — every pipeline step is logged and shown in the UI after the run.
+- **Styled Markdown report** — headings, bullets, tables, and citation links render properly in the browser.
+- **PDF export** — download the full report as a formatted PDF via ReportLab.
+
+## Adjusting research depth
+
+The score threshold is defined in `research_assistant.py`:
+
+```python
+_SCORE_THRESHOLD = 0.80
+```
+
+| Value | Effect |
+|---|---|
+| 0.70 | Faster — simple queries finish at Stage 2 |
+| **0.80** | Balanced — good depth without over-fetching (default) |
+| 0.85 | Most thorough — nearly always triggers Stage 3 and 4 |
